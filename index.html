@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code scanner</title>
+<meta name="description" content="Take a photo of labels and every code like V64471 becomes a Code 128 barcode. Text is read on your phone; nothing is uploaded or saved to your photos.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Scanner">
+<meta name="theme-color" content="#c8371e">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#e7e4df;--ink:#111;--soft:#5b5650;--panel:#fff;--line:#cfcac2;--freshbg:#fbeeeb;--acc:#c8371e;--accink:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#171513;--ink:#eeeae4;--soft:#a9a29a;--panel:#24211e;--line:#3a3632;--freshbg:#2e1c18}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,-apple-system,sans-serif;overflow-x:clip}
+header{max-width:1240px;margin:0 auto;padding:20px 16px 8px}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;margin:0 0 6px;font-weight:700;letter-spacing:-.02em}
+header p{margin:0;color:var(--soft);max-width:60ch}
+main{max-width:1240px;margin:0 auto;padding:12px 16px 40px;display:grid;gap:24px}
+main{gap:18px}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:start}#scan{position:sticky;top:12px}}
+#view{position:relative;background:#0d0c0b;border-radius:14px;overflow:hidden;aspect-ratio:4/3;max-height:34vh;width:100%;display:grid;place-items:center}
+@media(min-width:900px){#view{max-height:none}}
+.go{display:flex;gap:10px;margin-top:10px}
+.go>*{flex:1 1 0}
+.go #snap,.go #go{margin-top:0;width:auto}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.tools button{min-height:44px;padding:6px 14px}
+.zoom{display:flex;align-items:center;gap:6px;margin-left:auto}
+.zoom button{min-width:44px;padding:0;font-size:20px;line-height:1}
+#zv{min-width:3.4em;text-align:center;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
+.go #snap{background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:700}
+.busy #snap{opacity:.5;pointer-events:none}
+#undo:disabled,#redo:disabled{opacity:.4;cursor:default}
+.go #snap{flex-grow:2}
+#retry{margin-top:8px;border-color:var(--acc);color:var(--acc)}
+#retry[hidden]{display:none}
+#list{grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr))}
+#view img{width:100%;height:100%;object-fit:contain;display:block}
+#view [hidden]{display:none}
+#hint{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#d8d2ca;padding:24px;font-size:17px}
+#hint b{display:block;font-size:22px;color:#fff;margin-bottom:6px}
+.has #hint{display:none}
+button,.btn{font:inherit;font-weight:500;min-height:48px;padding:10px 16px;border-radius:10px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+button:focus-visible,.btn:focus-within,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.row>*{flex:1 1 140px}
+#snap{width:100%;margin-top:12px;min-height:54px;font-size:18px}
+#go{width:100%;margin-top:10px;min-height:60px;font-size:20px;font-weight:700;background:var(--acc);border-color:var(--acc);color:var(--accink)}
+#go:disabled{opacity:.4;cursor:default}
+#status{min-height:1.5em;margin:10px 0 0;color:var(--soft)}
+#status.err{color:var(--acc)}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h2{font-size:28px;line-height:1.1;margin:0}
+#add{display:flex;gap:8px;margin:14px 0}
+#add input{flex:1;font:inherit;font-size:16px;min-height:48px;padding:8px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);text-transform:uppercase}
+#list{display:grid;gap:12px}
+article{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+article.fresh{border:2px solid var(--acc);background:var(--freshbg)}
+article .h{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+article strong{font-size:22px;letter-spacing:.04em}
+article .x{min-height:44px;min-width:44px;padding:0 12px;border-color:var(--line);color:var(--soft);font-size:14px}
+.code{background:#fff;border-radius:8px;padding:6px;display:flex;justify-content:center}
+.code svg{max-width:100%;height:auto}
+.new{color:var(--acc);font-size:13px;font-weight:700;margin-left:8px;letter-spacing:0}
+#empty{color:var(--soft);padding:28px 8px;text-align:center;border:1.5px dashed var(--line);border-radius:12px}
+.note{font-size:13px;color:var(--soft);margin-top:14px}
+@media(prefers-reduced-motion:no-preference){#go:not(:disabled):active{transform:scale(.98)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Code scanner</h1>
+  <p>Take a photo of your labels and every code like V64471 becomes a barcode right away. Nothing is saved to your photos. <span id="engine">Loading text reader…</span></p>
+</header>
+<main>
+  <section id="scan" aria-label="Scan">
+    <div id="view">
+      <img id="shot" alt="Photo to scan" hidden>
+      <div id="hint"><div><b>Ready to scan</b>Tap Take photo and snap your labels.</div></div>
+    </div>
+    <div class="go">
+      <label class="btn" id="snap" for="pick">Take photo<input id="pick" type="file" accept="image/*" capture="environment" hidden></label>
+      <button id="undo" type="button" disabled>Undo</button>
+      <button id="redo" type="button" disabled>Redo</button>
+    </div>
+    <p id="status" role="status"></p>
+    <button id="retry" type="button" hidden>Try this photo again</button>
+  </section>
+
+  <section id="res" aria-label="Results">
+    <div class="bar"><h2 id="count">No codes yet</h2></div>
+    <div class="tools">
+      <button id="copy" type="button">Copy codes</button>
+      <button id="clear" type="button">Clear all</button>
+      <div class="zoom" role="group" aria-label="Barcode size">
+        <button id="zout" type="button" aria-label="Smaller barcodes">−</button>
+        <span id="zv">100%</span>
+        <button id="zin" type="button" aria-label="Bigger barcodes">+</button>
+      </div>
+    </div>
+    <form id="add"><input id="manual" placeholder="CODE" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Add a code by hand"><button>Add</button></form>
+    <div id="empty">Codes you scan will show here as barcodes.</div>
+    <div id="list"></div>
+    <p class="note">Barcodes are Code 128, which can hold a letter plus numbers. Text is read on this phone: photos never leave it and are thrown away after reading. Your list stays on this phone until you clear it.</p>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const RE = /^[A-Z]\d{5}$/;
+const shot = $('shot'), view = $('view');
+let codes = [], fresh = new Set(), photoUrl = null, busy = false, engineReady = false;
+const saveList = () => { try { localStorage.setItem('scanCodes', JSON.stringify(codes)); } catch {} };
+
+// On-phone text reader (Tesseract). Starts loading as soon as the page opens.
+const engineP = (async () => {
+  if (!window.Tesseract) throw new Error('library did not load');
+  const w = await Tesseract.createWorker('eng', 1, {
+    workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',
+    corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',
+    logger: m => { if (m.status && m.status !== 'recognizing text') $('engine').textContent = 'Loading text reader… ' + Math.round((m.progress || 0) * 100) + '%'; }
+  });
+  await w.setParameters({ tessedit_pageseg_mode: '11' }); // sparse text: labels scattered around a photo
+  $('engine').textContent = '';
+  engineReady = true;
+  return w;
+})();
+// Never let the page sit on "Reading…" forever if something stalls.
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timed out')), ms))]);
+engineP.catch(e => { $('engine').textContent = 'Text reader failed to load: ' + (e?.message || e) + '. Check your connection and reload.'; });
+
+const say = (t, err) => { $('status').textContent = t; $('status').classList.toggle('err', !!err); };
+let history = []; // one entry per photo or typed code: { codes: [...], url }
+const freed = new Set(); // photo links already let go of
+let redoStack = []; // entries taken off by Undo, newest last
+const ready = () => {
+  $('undo').disabled = busy || !history.length;
+  $('redo').disabled = busy || !redoStack.length;
+  $('pick').disabled = busy;
+  document.body.classList.toggle('busy', busy);
+};
+let zoom = 1;
+try { zoom = Math.min(3, Math.max(0.1, +localStorage.getItem('scanZoom') || 1)); } catch {}
+function setZoom(z) {
+  zoom = Math.round(Math.min(3, Math.max(0.1, z)) * 10) / 10;
+  try { localStorage.setItem('scanZoom', zoom); } catch {}
+  $('zv').textContent = Math.round(zoom * 100) + '%';
+  $('zout').disabled = zoom <= 0.1; $('zin').disabled = zoom >= 3;
+  $('list').style.zoom = zoom;
+}
+
+function render() {
+  saveList();
+  $('count').textContent = codes.length ? codes.length + (codes.length > 1 ? ' codes' : ' code') : 'No codes yet';
+  $('empty').hidden = codes.length > 0;
+  $('list').replaceChildren(...codes.map(c => {
+    const a = document.createElement('article');
+    const top = document.createElement('div'); top.className = 'h';
+    const s = document.createElement('strong');
+    s.textContent = c;
+    if (fresh.has(c)) { const n = document.createElement('span'); n.className = 'new'; n.textContent = 'New'; s.append(n); a.className = 'fresh'; }
+    const x = document.createElement('button');
+    x.className = 'x'; x.type = 'button'; x.textContent = 'Remove'; x.setAttribute('aria-label', 'Remove ' + c);
+    x.onclick = () => { codes = codes.filter(k => k !== c); render(); };
+    top.append(s, x);
+    const box = document.createElement('div');
+    box.className = 'code';
+    if (window.JsBarcode) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      try { JsBarcode(svg, c, { format: 'CODE128', height: 80, width: 2, margin: 10, fontSize: 16, background: '#ffffff', lineColor: '#000000' }); box.append(svg); }
+      catch { box.textContent = c; }
+    } else { box.textContent = 'Barcode library did not load. Code: ' + c; }
+    a.append(top, box);
+    return a;
+  }));
+}
+
+// manual: typed by hand, so keep the current photo's New labels as they are
+function addCodes(list, entry, manual) {
+  const added = [];
+  for (const c of list) if (RE.test(c) && !codes.includes(c)) { codes.push(c); added.push(c); }
+  if (!manual) fresh = new Set(added);
+  if (entry) entry.codes.push(...added);
+  render();
+  return added.length;
+}
+const lastPhotoCodes = () => { for (let i = history.length - 1; i >= 0; i--) if (history[i].url) return history[i].codes; return []; };
+
+function clearPhoto() {
+  // keep the image only if Redo may still bring it back
+  if (photoUrl && !redoStack.some(e => e.url === photoUrl)) { URL.revokeObjectURL(photoUrl); freed.add(photoUrl); }
+  photoUrl = null; shot.removeAttribute('src'); shot.hidden = true; view.classList.remove('has');
+}
+function showPhoto(url) {
+  photoUrl = url; shot.src = url; shot.hidden = false; view.classList.add('has');
+}
+function dropRedo() {
+  for (const e of redoStack) if (e.url && e.url !== photoUrl) { URL.revokeObjectURL(e.url); freed.add(e.url); }
+  redoStack = [];
+}
+
+$('pick').addEventListener('change', e => {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f) return;
+  dropRedo(); clearPhoto();
+  showPhoto(URL.createObjectURL(f));
+  history.push({ codes: [], url: photoUrl });
+  fresh = new Set(); render();
+  process();
+});
+
+$('retry').addEventListener('click', () => process());
+
+const plural = n => n + (n === 1 ? ' code' : ' codes');
+
+$('undo').addEventListener('click', () => {
+  const last = history.pop();
+  if (!last) return;
+  redoStack.push(last);
+  const gone = new Set(last.codes);
+  codes = codes.filter(c => !gone.has(c));
+  if (last.url) fresh = new Set(lastPhotoCodes());
+  else for (const c of gone) fresh.delete(c);
+  if (last.url && last.url === photoUrl) clearPhoto();
+  $('retry').hidden = true;
+  render(); ready();
+  say(last.url ? `Photo undone${gone.size ? ', removed ' + plural(gone.size) : ''}.` : `Removed ${[...gone].join(', ') || 'last entry'}.`);
+});
+
+$('redo').addEventListener('click', () => {
+  const e = redoStack.pop();
+  if (!e) return;
+  history.push(e);
+  const back = e.codes.filter(c => !codes.includes(c));
+  codes.push(...back);
+  e.codes = back;
+  if (e.url) { if (!freed.has(e.url)) { if (photoUrl && photoUrl !== e.url) clearPhoto(); showPhoto(e.url); } fresh = new Set(back); }
+  $('retry').hidden = true;
+  render(); ready();
+  say(e.url ? `Photo back${back.length ? ', restored ' + plural(back.length) : ''}.` : `Restored ${back.join(', ') || 'last entry'}.`);
+});
+
+async function grab() {
+  await shot.decode().catch(() => {});
+  const w = shot.naturalWidth, h = shot.naturalHeight;
+  if (!w || !h) return null;
+  const k = Math.min(1, 2400 / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(shot, 0, 0, c.width, c.height);
+  return c;
+}
+
+// Pull "letter + 5 digits" codes out of read text, fixing common misreads in the digit part (O→0, I/l→1).
+const FIX = { O: '0', o: '0', Q: '0', D: '0', I: '1', l: '1', i: '1', '|': '1' };
+function findCodes(text) {
+  const out = new Set();
+  // the reader sometimes puts a space after the letter: "V 64471" -> "V64471"
+  text = text.replace(/(^|[^A-Za-z0-9])([A-Z]) (?=\d{5}(?![A-Za-z0-9]))/g, '$1$2');
+  for (const tok of text.split(/[^A-Za-z0-9|]+/)) {
+    if (tok.length !== 6 || !/^[A-Z]/.test(tok)) continue;
+    if ((tok.slice(1).match(/\d/g) || []).length < 3) continue; // mostly letters: a word, not a code
+    const c = tok[0] + tok.slice(1).replace(/[OoQDIli|]/g, ch => FIX[ch]);
+    if (RE.test(c)) out.add(c);
+  }
+  return [...out];
+}
+
+async function process() {
+  const entry = history[history.length - 1];
+  if (busy || !photoUrl || !entry || entry.url !== photoUrl) return;
+  busy = true; ready(); $('retry').hidden = true;
+  let failed = true;
+  try {
+    const canvas = await grab();
+    if (!canvas) { say('Could not open that photo. Try again.', true); return; }
+    if (!engineReady) say('Waiting for the text reader to finish loading…');
+    let worker;
+    try { worker = await withTimeout(engineP, 90000); }
+    catch { say('The text reader did not load. Check your connection and reload the page.', true); return; }
+    say('Reading text…');
+    const { data } = await withTimeout(worker.recognize(canvas), 60000);
+    const valid = findCodes(data.text || '');
+    failed = false;
+    const n = addCodes(valid, entry);
+    say(valid.length ? `Found ${valid.length}, ${n} new${valid.length > n ? ` (${valid.length - n} already in the list)` : ''}.` : 'No codes found. Move closer or improve the light and take another photo.', !valid.length);
+  } catch (e) {
+    say('Something went wrong reading the photo.', true);
+  } finally {
+    busy = false; ready();
+    $('retry').hidden = !failed;
+  }
+}
+
+$('zout').addEventListener('click', () => setZoom(zoom - 0.1));
+$('zin').addEventListener('click', () => setZoom(zoom + 0.1));
+
+$('add').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = $('manual').value.trim().toUpperCase();
+  if (!RE.test(v)) { say('A code is one letter and five numbers, like V64471.', true); return; }
+  const entry = { codes: [] };
+  if (addCodes([v], entry, true)) { dropRedo(); history.push(entry); ready(); } else say(v + ' is already in the list.');
+  $('manual').value = '';
+});
+
+$('copy').addEventListener('click', async () => {
+  if (!codes.length) return;
+  try { await navigator.clipboard.writeText(codes.join('\n')); $('copy').textContent = 'Copied'; }
+  catch { $('copy').textContent = 'Copy failed'; }
+  setTimeout(() => $('copy').textContent = 'Copy codes', 1800);
+});
+
+let armed = 0;
+$('clear').addEventListener('click', () => {
+  if (!codes.length) return;
+  if (Date.now() - armed > 3000) { armed = Date.now(); $('clear').textContent = 'Tap again to clear'; setTimeout(() => $('clear').textContent = 'Clear all', 3000); return; }
+  codes = []; fresh = new Set(); history = []; dropRedo(); clearPhoto(); armed = 0;
+  $('retry').hidden = true; say('');
+  $('clear').textContent = 'Clear all'; render(); ready();
+});
+
+let saved = [];
+try { saved = JSON.parse(localStorage.getItem('scanCodes') || '[]'); } catch {}
+codes = Array.isArray(saved) ? [...new Set(saved.filter(c => typeof c === 'string' && RE.test(c)))] : [];
+render(); setZoom(zoom); ready();
+}
+</script>
+</body>
+</html>
