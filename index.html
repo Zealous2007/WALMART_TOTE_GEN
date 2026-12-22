@@ -498,7 +498,7 @@ $('add').addEventListener('submit', e => {
   if (!RE.test(v)) { say('A code is one letter and five numbers, like V64471.', true); return; }
   const entry = { codes: [], kind: 'manual' };
   if (addCodes([v], entry, true)) { dropRedo(); history.push(entry); ready(); } else say(v + ' is already in the list.');
-  $('manual').value = '';
+  // keep the typed text in the box (handy for adding similar codes)
 });
 
 $('copy').addEventListener('click', async () => {
