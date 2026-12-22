@@ -8,6 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Scanner">
 <meta name="theme-color" content="#c8371e">
+<script type="importmap">{"imports":{"onnxruntime-web":"https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/+esm"}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -25,16 +26,24 @@ main{gap:18px}
 @media(min-width:900px){#view{max-height:none}}
 .go{display:flex;gap:10px;margin-top:10px}
 .go>*{flex:1 1 0}
-.go #snap,.go #go{margin-top:0;width:auto}
 .tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .tools button{min-height:44px;padding:6px 14px}
 .zoom{display:flex;align-items:center;gap:6px;margin-left:auto}
 .zoom button{min-width:44px;padding:0;font-size:20px;line-height:1}
 #zv{min-width:3.4em;text-align:center;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
-.go #snap{background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:700}
 .busy #snap{opacity:.5;pointer-events:none}
 #undo:disabled,#redo:disabled{opacity:.4;cursor:default}
-.go #snap{flex-grow:2}
+#view[hidden]{display:none}
+#view{margin-bottom:10px}
+.go #snap,#snap{display:flex;width:100%;margin:0;min-height:64px;font-size:20px;font-weight:700;background:var(--acc);border-color:var(--acc);color:var(--accink)}
+#more{margin-top:14px}
+#more summary,#raw summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;color:var(--soft);font-size:15px;list-style:none}
+#more summary::-webkit-details-marker,#raw summary::-webkit-details-marker{display:none}
+#more summary::before,#raw summary::before{content:"▸"}
+#more[open] summary::before,#raw[open] summary::before{content:"▾"}
+#scanbox{display:block;width:100%;font:inherit;font-size:16px;min-height:80px;padding:10px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);resize:vertical}
+#scanbox:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.tip{margin:6px 0 0;color:var(--soft);font-size:14px}
 #retry{margin-top:8px;border-color:var(--acc);color:var(--acc)}
 #retry[hidden]{display:none}
 #list{grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr))}
@@ -47,9 +56,6 @@ button,.btn{font:inherit;font-weight:500;min-height:48px;padding:10px 16px;borde
 button:focus-visible,.btn:focus-within,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .row>*{flex:1 1 140px}
-#snap{width:100%;margin-top:12px;min-height:54px;font-size:18px}
-#go{width:100%;margin-top:10px;min-height:60px;font-size:20px;font-weight:700;background:var(--acc);border-color:var(--acc);color:var(--accink)}
-#go:disabled{opacity:.4;cursor:default}
 #status{min-height:1.5em;margin:10px 0 0;color:var(--soft)}
 #status.err{color:var(--acc)}
 .bar{display:flex;justify-content:space-between;align-items:center;gap:12px}
@@ -67,33 +73,34 @@ article .x{min-height:44px;min-width:44px;padding:0 12px;border-color:var(--line
 .new{color:var(--acc);font-size:13px;font-weight:700;margin-left:8px;letter-spacing:0}
 #empty{color:var(--soft);padding:28px 8px;text-align:center;border:1.5px dashed var(--line);border-radius:12px}
 .note{font-size:13px;color:var(--soft);margin-top:14px}
-.engine{font-size:14px;color:var(--soft)}
 #raw{margin-top:8px;font-size:14px;color:var(--soft)}
-#raw summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+
 #raw pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;margin:0;font-size:13px}
-.engine:empty{display:none}
-@media(prefers-reduced-motion:no-preference){#go:not(:disabled):active{transform:scale(.98)}}
+@media(prefers-reduced-motion:no-preference){#snap:active{transform:scale(.98)}}
 </style>
 </head>
 <body>
 <header>
   <h1>Code scanner</h1>
-  <p id="engine" class="engine">Loading text reader…</p>
 </header>
 <main>
   <section id="scan" aria-label="Scan">
-    <div id="view">
-      <img id="shot" alt="Photo to scan" hidden>
-      <div id="hint"><div><b>Ready to scan</b>Tap Take photo and snap your labels.</div></div>
+    <div id="view" hidden>
+      <img id="shot" alt="Photo being read" hidden>
     </div>
+    <label class="btn" id="snap" for="pick">Scan labels<input id="pick" type="file" accept="image/*" capture="environment" hidden></label>
     <div class="go">
-      <label class="btn" id="snap" for="pick">Take photo<input id="pick" type="file" accept="image/*" capture="environment" hidden></label>
       <button id="undo" type="button" disabled>Undo</button>
       <button id="redo" type="button" disabled>Redo</button>
     </div>
     <p id="status" role="status"></p>
     <button id="retry" type="button" hidden>Try this photo again</button>
     <details id="raw" hidden><summary>What the reader saw</summary><pre id="rawtext"></pre></details>
+    <details id="more">
+      <summary>Or paste text</summary>
+      <textarea id="scanbox" rows="3" placeholder="Paste or scan text here" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Paste or scan text"></textarea>
+      <p class="tip">Codes are pulled out of whatever you put here. On iPhone you can tap the box and use <b>Scan Text</b>. On Android you can copy text with <b>Google Lens</b> and paste it.</p>
+    </details>
   </section>
 
   <section id="res" aria-label="Results">
@@ -121,26 +128,41 @@ const $ = id => document.getElementById(id);
 const RE = /^[A-Z]\d{5}$/;
 const shot = $('shot'), view = $('view');
 let codes = [], fresh = new Set(), photoUrl = null, busy = false, engineReady = false;
-// Status line for the text reader. Safe even if the #engine element is removed from the page.
-const setEngine = t => { const el = $('engine'); if (el) el.textContent = t; };
 const saveList = () => { try { localStorage.setItem('scanCodes', JSON.stringify(codes)); } catch {} };
 
-// On-phone text reader (Tesseract). Starts loading as soon as the page opens.
-const engineP = (async () => {
+// Backup photo reader (Tesseract). Loads only the first time Photo is used, so Live Text users never download it.
+let engineP = null;
+const getEngine = () => engineP ??= (async () => {
   if (!window.Tesseract) throw new Error('library did not load');
   const w = await Tesseract.createWorker('eng', 1, {
     workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',
     corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',
-    logger: m => { if (!engineReady && m.status && m.status !== 'recognizing text') setEngine('Loading text reader… ' + Math.round((m.progress || 0) * 100) + '%'); }
+    logger: m => { if (!engineReady && m.status && m.status !== 'recognizing text') say('Loading photo reader (first time only)… ' + Math.round((m.progress || 0) * 100) + '%'); }
   });
-  await w.setParameters({ tessedit_pageseg_mode: '11' }); // sparse text: labels scattered around a photo
-  setEngine('');
   engineReady = true;
   return w;
-})();
+})().catch(e => { engineP = null; throw e; }); // a failed load can be tried again
+// Strong reader: PaddleOCR running in the page (onnxruntime-web). Free, no limits, works the same on any phone.
+// Starts loading shortly after the page opens; the phone keeps the files, so later visits are quick.
+const ORT_DIST = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/';
+const MODELS = 'https://cdn.jsdelivr.net/npm/@gutenye/ocr-models@1.4.2/assets/';
+let strongP = null, strongReady = false;
+const getStrong = () => strongP ??= (async () => {
+  const ort = await import('onnxruntime-web');
+  (ort.env || ort.default.env).wasm.wasmPaths = ORT_DIST;
+  const { default: Ocr } = await import('https://esm.sh/@gutenye/ocr-browser@1.4.9?bundle&external=onnxruntime-web');
+  const ocr = await Ocr.create({ models: {
+    detectionPath: MODELS + 'ch_PP-OCRv4_det_infer.onnx',
+    recognitionPath: MODELS + 'ch_PP-OCRv4_rec_infer.onnx',
+    dictionaryPath: MODELS + 'ppocr_keys_v1.txt'
+  } });
+  strongReady = true;
+  return ocr;
+})().catch(e => { strongP = null; throw e; });
+addEventListener('load', () => setTimeout(() => getStrong().catch(() => {}), 500));
+
 // Never let the page sit on "Reading…" forever if something stalls.
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timed out')), ms))]);
-engineP.catch(e => { setEngine('Text reader failed to load: ' + (e?.message || e) + '. Check your connection and reload.'); });
 
 const say = (t, err) => { $('status').textContent = t; $('status').classList.toggle('err', !!err); };
 let history = []; // one entry per photo or typed code: { codes: [...], url }
@@ -197,15 +219,15 @@ function addCodes(list, entry, manual) {
   render();
   return added.length;
 }
-const lastPhotoCodes = () => { for (let i = history.length - 1; i >= 0; i--) if (history[i].url) return history[i].codes; return []; };
+const lastPhotoCodes = () => { for (let i = history.length - 1; i >= 0; i--) if (history[i].kind !== 'manual') return history[i].codes; return []; };
 
 function clearPhoto() {
   // keep the image only if Redo may still bring it back
   if (photoUrl && !redoStack.some(e => e.url === photoUrl)) { URL.revokeObjectURL(photoUrl); freed.add(photoUrl); }
-  photoUrl = null; shot.removeAttribute('src'); shot.hidden = true; view.classList.remove('has');
+  photoUrl = null; shot.removeAttribute('src'); shot.hidden = true; view.classList.remove('has'); view.hidden = true;
 }
 function showPhoto(url) {
-  photoUrl = url; shot.src = url; shot.hidden = false; view.classList.add('has');
+  photoUrl = url; shot.src = url; shot.hidden = false; view.classList.add('has'); view.hidden = false;
 }
 function dropRedo() {
   for (const e of redoStack) if (e.url && e.url !== photoUrl) { URL.revokeObjectURL(e.url); freed.add(e.url); }
@@ -218,7 +240,7 @@ $('pick').addEventListener('change', e => {
   if (!f) return;
   dropRedo(); clearPhoto();
   showPhoto(URL.createObjectURL(f));
-  history.push({ codes: [], url: photoUrl });
+  history.push({ codes: [], url: photoUrl, kind: 'photo' });
   fresh = new Set(); render();
   process();
 });
@@ -233,12 +255,13 @@ $('undo').addEventListener('click', () => {
   redoStack.push(last);
   const gone = new Set(last.codes);
   codes = codes.filter(c => !gone.has(c));
-  if (last.url) fresh = new Set(lastPhotoCodes());
+  if (last.kind !== 'manual') fresh = new Set(lastPhotoCodes());
   else for (const c of gone) fresh.delete(c);
   if (last.url && last.url === photoUrl) clearPhoto();
   $('retry').hidden = true;
   render(); ready();
-  say(last.url ? `Photo undone${gone.size ? ', removed ' + plural(gone.size) : ''}.` : `Removed ${[...gone].join(', ') || 'last entry'}.`);
+  const what = { photo: 'Photo', scan: 'Scan' }[last.kind];
+  say(what ? `${what} undone${gone.size ? ', removed ' + plural(gone.size) : ''}.` : `Removed ${[...gone].join(', ') || 'last entry'}.`);
 });
 
 $('redo').addEventListener('click', () => {
@@ -248,17 +271,18 @@ $('redo').addEventListener('click', () => {
   const back = e.codes.filter(c => !codes.includes(c));
   codes.push(...back);
   e.codes = back;
-  if (e.url) { if (!freed.has(e.url)) { if (photoUrl && photoUrl !== e.url) clearPhoto(); showPhoto(e.url); } fresh = new Set(back); }
+  if (e.kind !== 'manual') { if (e.url && !freed.has(e.url)) { if (photoUrl && photoUrl !== e.url) clearPhoto(); showPhoto(e.url); } fresh = new Set(back); }
   $('retry').hidden = true;
   render(); ready();
-  say(e.url ? `Photo back${back.length ? ', restored ' + plural(back.length) : ''}.` : `Restored ${back.join(', ') || 'last entry'}.`);
+  const what = { photo: 'Photo', scan: 'Scan' }[e.kind];
+  say(what ? `${what} back${back.length ? ', restored ' + plural(back.length) : ''}.` : `Restored ${back.join(', ') || 'last entry'}.`);
 });
 
-async function grab() {
+async function grab(max) {
   await shot.decode().catch(() => {});
   const w = shot.naturalWidth, h = shot.naturalHeight;
   if (!w || !h) return null;
-  const k = Math.min(1, 2400 / Math.max(w, h));
+  const k = Math.min(1, max / Math.max(w, h));
   const c = document.createElement('canvas');
   c.width = Math.round(w * k); c.height = Math.round(h * k);
   c.getContext('2d').drawImage(shot, 0, 0, c.width, c.height);
@@ -275,6 +299,18 @@ function findCodes(text) {
   // the reader sometimes puts a space after the letter: "V 64471" -> "V64471"
   text = text.replace(/(^|[^A-Za-z0-9$|])([A-Z$]) (?=\d{5}(?![A-Za-z0-9]))/g, '$1$2');
   for (const tok of text.split(/[^A-Za-z0-9|$]+/)) {
+    if (tok.length > 6) {
+      // the reader can drop spaces ("ITEMV64471QTY", "A12345B99881"): take exact codes inside,
+      // as long as no other digits touch them (a digit right before is fine only if it ends another code)
+      let end = -1;
+      for (let i = 0; i + 6 <= tok.length; i++) {
+        const c = tok.slice(i, i + 6);
+        if (!RE.test(c) || /\d/.test(tok[i + 6] || '')) continue;
+        if (i > 0 && /\d/.test(tok[i - 1]) && end !== i) continue;
+        out.add(c); end = i + 6; i += 5;
+      }
+      continue;
+    }
     if (tok.length !== 6) continue;
     const first = FIRST[tok[0]] || tok[0];
     if (!/^[A-Z]$/.test(first)) continue;
@@ -318,14 +354,31 @@ async function process() {
   busy = true; ready(); $('retry').hidden = true;
   let failed = true;
   try {
-    const canvas = await grab();
-    if (!canvas) { say('Could not open that photo. Try again.', true); return; }
-    if (!engineReady) say('Waiting for the text reader to finish loading…');
-    let worker;
-    try { worker = await withTimeout(engineP, 90000); }
-    catch (e) { say('The text reader did not load (' + (e?.message || e) + '). Check your connection and reload the page.', true); return; }
-    say('Reading text…');
-    const valid = await withTimeout(readCodes(worker, canvas), 90000);
+    let valid = null;
+    // 1) Strong reader (PaddleOCR). Same on iPhone and Android.
+    try {
+      if (!strongReady) say('Getting the reader ready. The first time can take up to a minute…');
+      const ocr = await withTimeout(getStrong(), 180000);
+      const canvas = await grab(1400); // tested: as accurate as bigger photos, and much faster
+      if (!canvas) { say('Could not open that photo. Try again.', true); return; }
+      say('Reading text…');
+      const res = await withTimeout(ocr.detect(canvas.toDataURL('image/jpeg', 0.92)), 90000);
+      lastText = (res?.texts || []).map(t => t.text).join('\n');
+      valid = findCodes(lastText);
+    } catch (e) {
+      console.warn('Strong reader failed, using backup:', e);
+    }
+    // 2) Backup reader (Tesseract) if the strong one could not run on this phone.
+    if (valid === null) {
+      const canvas = await grab(2400);
+      if (!canvas) { say('Could not open that photo. Try again.', true); return; }
+      if (!engineReady) say('Loading backup reader…');
+      let worker;
+      try { worker = await withTimeout(getEngine(), 90000); }
+      catch (e) { say('The text reader did not load (' + (e?.message || e) + '). Check your connection and reload the page.', true); return; }
+      say('Reading text (backup reader)…');
+      valid = await withTimeout(readCodes(worker, canvas), 90000);
+    }
     $('rawtext').textContent = lastText.trim() || '(no text found)';
     $('raw').hidden = false;
     failed = false;
@@ -339,6 +392,32 @@ async function process() {
   }
 }
 
+// Live Text: iPhone's own text reader puts what it sees into the box. Pull the codes out and empty the box.
+const box = $('scanbox');
+let scanTimer = 0;
+function takeScan() {
+  clearTimeout(scanTimer);
+  const text = box.value;
+  if (!text.trim()) return;
+  box.value = '';
+  const found = findCodes(text);
+  dropRedo();
+  const entry = { codes: [], kind: 'scan' };
+  history.push(entry);
+  const n = addCodes(found, entry);
+  $('rawtext').textContent = text.trim();
+  $('raw').hidden = false;
+  $('retry').hidden = true;
+  ready();
+  say(found.length ? `Found ${found.length}, ${n} new${found.length > n ? ` (${found.length - n} already in the list)` : ''}.` : 'No codes in that scan. Try again closer to the labels.', !found.length);
+}
+// Wait a moment after the text arrives (Insert can add it in pieces), and never mid-composition.
+const soon = () => { clearTimeout(scanTimer); scanTimer = setTimeout(takeScan, 800); };
+box.addEventListener('input', e => { if (!e.isComposing) soon(); });
+box.addEventListener('compositionend', soon);
+box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); takeScan(); } });
+box.addEventListener('blur', () => { if (box.value.trim()) takeScan(); });
+
 $('zout').addEventListener('click', () => setZoom(zoom - 0.1));
 $('zin').addEventListener('click', () => setZoom(zoom + 0.1));
 
@@ -346,7 +425,7 @@ $('add').addEventListener('submit', e => {
   e.preventDefault();
   const v = $('manual').value.trim().toUpperCase();
   if (!RE.test(v)) { say('A code is one letter and five numbers, like V64471.', true); return; }
-  const entry = { codes: [] };
+  const entry = { codes: [], kind: 'manual' };
   if (addCodes([v], entry, true)) { dropRedo(); history.push(entry); ready(); } else say(v + ' is already in the list.');
   $('manual').value = '';
 });
@@ -363,7 +442,7 @@ $('clear').addEventListener('click', () => {
   if (!codes.length) return;
   if (Date.now() - armed > 3000) { armed = Date.now(); $('clear').textContent = 'Tap again to clear'; setTimeout(() => $('clear').textContent = 'Clear all', 3000); return; }
   codes = []; fresh = new Set(); history = []; dropRedo(); clearPhoto(); armed = 0;
-  $('retry').hidden = true; $('raw').hidden = true; say('');
+  $('retry').hidden = true; $('raw').hidden = true; box.value = ''; say('');
   $('clear').textContent = 'Clear all'; render(); ready();
 });
 
