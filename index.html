@@ -68,6 +68,11 @@ article.fresh{border:2px solid var(--acc);background:var(--freshbg)}
 article .h{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
 article strong{font-size:22px;letter-spacing:.04em}
 article .x{min-height:44px;min-width:44px;padding:0 12px;border-color:var(--line);color:var(--soft);font-size:14px}
+article .btns{display:flex;gap:6px}
+.edit{display:flex;gap:6px;flex:1}
+.edit input{flex:1;min-width:0;font:inherit;font-size:20px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;min-height:44px;padding:4px 10px;border-radius:8px;border:2px solid var(--acc);background:var(--bg);color:var(--ink)}
+.edit .save{min-height:44px;padding:0 14px;background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:700}
+.editerr{margin:0 0 8px;color:var(--acc);font-size:14px}
 .code{background:#fff;border-radius:8px;padding:6px;display:flex;justify-content:center}
 .code svg{max-width:100%;height:auto}
 .new{color:var(--acc);font-size:13px;font-weight:700;margin-left:8px;letter-spacing:0}
@@ -185,19 +190,46 @@ function setZoom(z) {
 }
 
 function render() {
+  if (editing && !codes.includes(editing)) { editing = null; editErr = ''; }
   saveList();
   $('count').textContent = codes.length ? codes.length + (codes.length > 1 ? ' codes' : ' code') : 'No codes yet';
   $('empty').hidden = codes.length > 0;
   $('list').replaceChildren(...codes.map(c => {
     const a = document.createElement('article');
     const top = document.createElement('div'); top.className = 'h';
-    const s = document.createElement('strong');
-    s.textContent = c;
-    if (fresh.has(c)) { const n = document.createElement('span'); n.className = 'new'; n.textContent = 'New'; s.append(n); a.className = 'fresh'; }
-    const x = document.createElement('button');
-    x.className = 'x'; x.type = 'button'; x.textContent = 'Remove'; x.setAttribute('aria-label', 'Remove ' + c);
-    x.onclick = () => { codes = codes.filter(k => k !== c); render(); };
-    top.append(s, x);
+    if (fresh.has(c)) a.className = 'fresh';
+    let err = null;
+    if (editing === c) {
+      // edit mode: a text box in place of the code, with Save and Cancel
+      const f = document.createElement('form'); f.className = 'edit';
+      const inp = document.createElement('input');
+      inp.value = draft; inp.maxLength = 6; inp.id = 'editbox';
+      inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('autocapitalize', 'characters');
+      inp.setAttribute('aria-label', 'Edit code ' + c);
+      inp.oninput = () => { draft = inp.value; };
+      inp.onkeydown = e => { if (e.key === 'Escape') cancelEdit(); };
+      const save = document.createElement('button'); save.textContent = 'Save'; save.className = 'save';
+      const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel'; cancel.className = 'x';
+      cancel.onclick = cancelEdit;
+      f.onsubmit = e => { e.preventDefault(); saveEdit(c, inp.value); };
+      f.append(inp, save, cancel);
+      top.append(f);
+      if (editErr) { err = document.createElement('p'); err.className = 'editerr'; err.textContent = editErr; }
+    } else {
+      const s = document.createElement('strong');
+      s.textContent = c;
+      if (fresh.has(c)) { const n = document.createElement('span'); n.className = 'new'; n.textContent = 'New'; s.append(n); }
+      const btns = document.createElement('div'); btns.className = 'btns';
+      const ed = document.createElement('button');
+      ed.className = 'x'; ed.type = 'button'; ed.textContent = 'Edit'; ed.setAttribute('aria-label', 'Edit ' + c);
+      ed.onclick = () => { editing = c; draft = c; editErr = ''; render(); focusEdit(); };
+      const x = document.createElement('button');
+      x.className = 'x'; x.type = 'button'; x.textContent = 'Remove'; x.setAttribute('aria-label', 'Remove ' + c);
+      x.onclick = () => { codes = codes.filter(k => k !== c); render(); };
+      btns.append(ed, x);
+      top.append(s, btns);
+    }
+    if (err) a.append(err);
     const box = document.createElement('div');
     box.className = 'code';
     if (window.JsBarcode) {
@@ -205,9 +237,33 @@ function render() {
       try { JsBarcode(svg, c, { format: 'CODE128', height: 80, width: 2, margin: 10, fontSize: 16, background: '#ffffff', lineColor: '#000000' }); box.append(svg); }
       catch { box.textContent = c; }
     } else { box.textContent = 'Barcode library did not load. Code: ' + c; }
-    a.append(top, box);
+    a.prepend(top);
+    a.append(box);
     return a;
   }));
+}
+
+// ---- Editing a code ----
+let editing = null, draft = '', editErr = '';
+function focusEdit() { const i = $('editbox'); if (i) { i.focus(); i.select(); } }
+function cancelEdit() { editing = null; editErr = ''; render(); }
+// Change a code everywhere it is remembered (the list, New labels, and Undo/Redo entries).
+function rename(from, to) {
+  codes = codes.map(c => c === from ? to : c);
+  if (fresh.delete(from)) fresh.add(to);
+  for (const e of [...history, ...redoStack]) if (e.codes) e.codes = e.codes.map(c => c === from ? to : c);
+}
+function saveEdit(old, value) {
+  const v = value.trim().toUpperCase();
+  if (v === old) { cancelEdit(); return; }
+  if (!RE.test(v)) { editErr = 'A code is one letter and five numbers, like V64471.'; draft = value; render(); focusEdit(); return; }
+  if (codes.includes(v)) { editErr = v + ' is already in the list.'; draft = value; render(); focusEdit(); return; }
+  rename(old, v);
+  dropRedo();
+  history.push({ kind: 'edit', from: old, to: v, codes: [] });
+  editing = null; editErr = '';
+  render(); ready();
+  say(`Changed ${old} to ${v}.`);
 }
 
 // manual: typed by hand, so keep the current photo's New labels as they are
@@ -219,7 +275,7 @@ function addCodes(list, entry, manual) {
   render();
   return added.length;
 }
-const lastPhotoCodes = () => { for (let i = history.length - 1; i >= 0; i--) if (history[i].kind !== 'manual') return history[i].codes; return []; };
+const lastPhotoCodes = () => { for (let i = history.length - 1; i >= 0; i--) if (history[i].kind === 'photo' || history[i].kind === 'scan') return history[i].codes; return []; };
 
 function clearPhoto() {
   // keep the image only if Redo may still bring it back
@@ -253,6 +309,13 @@ $('undo').addEventListener('click', () => {
   const last = history.pop();
   if (!last) return;
   redoStack.push(last);
+  editing = null; editErr = '';
+  if (last.kind === 'edit') {
+    rename(last.to, last.from);
+    render(); ready();
+    say(`Undid edit: ${last.to} is back to ${last.from}.`);
+    return;
+  }
   const gone = new Set(last.codes);
   codes = codes.filter(c => !gone.has(c));
   if (last.kind !== 'manual') fresh = new Set(lastPhotoCodes());
@@ -268,6 +331,14 @@ $('redo').addEventListener('click', () => {
   const e = redoStack.pop();
   if (!e) return;
   history.push(e);
+  editing = null; editErr = '';
+  if (e.kind === 'edit') {
+    if (codes.includes(e.to)) { history.pop(); say(`Can't redo: ${e.to} is already in the list.`, true); ready(); return; }
+    rename(e.from, e.to);
+    render(); ready();
+    say(`Changed ${e.from} to ${e.to} again.`);
+    return;
+  }
   const back = e.codes.filter(c => !codes.includes(c));
   codes.push(...back);
   e.codes = back;
@@ -441,7 +512,7 @@ let armed = 0;
 $('clear').addEventListener('click', () => {
   if (!codes.length) return;
   if (Date.now() - armed > 3000) { armed = Date.now(); $('clear').textContent = 'Tap again to clear'; setTimeout(() => $('clear').textContent = 'Clear all', 3000); return; }
-  codes = []; fresh = new Set(); history = []; dropRedo(); clearPhoto(); armed = 0;
+  codes = []; fresh = new Set(); history = []; dropRedo(); clearPhoto(); armed = 0; editing = null; editErr = '';
   $('retry').hidden = true; $('raw').hidden = true; box.value = ''; say('');
   $('clear').textContent = 'Clear all'; render(); ready();
 });
