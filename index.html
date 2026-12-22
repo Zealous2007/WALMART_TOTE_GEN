@@ -287,7 +287,7 @@ async function process() {
     if (!engineReady) say('Waiting for the text reader to finish loading…');
     let worker;
     try { worker = await withTimeout(engineP, 90000); }
-    catch { say('The text reader did not load. Check your connection and reload the page.', true); return; }
+    catch (e) { say('The text reader did not load (' + (e?.message || e) + '). Check your connection and reload the page.', true); return; }
     say('Reading text…');
     const { data } = await withTimeout(worker.recognize(canvas), 60000);
     const valid = findCodes(data.text || '');
