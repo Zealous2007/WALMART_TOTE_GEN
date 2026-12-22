@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Code scanner</title>
-<meta name="description">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Scanner">
 <meta name="theme-color" content="#c8371e">
@@ -67,12 +67,15 @@ article .x{min-height:44px;min-width:44px;padding:0 12px;border-color:var(--line
 .new{color:var(--acc);font-size:13px;font-weight:700;margin-left:8px;letter-spacing:0}
 #empty{color:var(--soft);padding:28px 8px;text-align:center;border:1.5px dashed var(--line);border-radius:12px}
 .note{font-size:13px;color:var(--soft);margin-top:14px}
+.engine{font-size:14px;color:var(--soft)}
+.engine:empty{display:none}
 @media(prefers-reduced-motion:no-preference){#go:not(:disabled):active{transform:scale(.98)}}
 </style>
 </head>
 <body>
 <header>
   <h1>Code scanner</h1>
+  <p id="engine" class="engine">Loading text reader…</p>
 </header>
 <main>
   <section id="scan" aria-label="Scan">
@@ -114,6 +117,8 @@ const $ = id => document.getElementById(id);
 const RE = /^[A-Z]\d{5}$/;
 const shot = $('shot'), view = $('view');
 let codes = [], fresh = new Set(), photoUrl = null, busy = false, engineReady = false;
+// Status line for the text reader. Safe even if the #engine element is removed from the page.
+const setEngine = t => { const el = $('engine'); if (el) el.textContent = t; };
 const saveList = () => { try { localStorage.setItem('scanCodes', JSON.stringify(codes)); } catch {} };
 
 // On-phone text reader (Tesseract). Starts loading as soon as the page opens.
@@ -122,16 +127,16 @@ const engineP = (async () => {
   const w = await Tesseract.createWorker('eng', 1, {
     workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js',
     corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',
-    logger: m => { if (m.status && m.status !== 'recognizing text') $('engine').textContent = 'Loading text reader… ' + Math.round((m.progress || 0) * 100) + '%'; }
+    logger: m => { if (!engineReady && m.status && m.status !== 'recognizing text') setEngine('Loading text reader… ' + Math.round((m.progress || 0) * 100) + '%'); }
   });
   await w.setParameters({ tessedit_pageseg_mode: '11' }); // sparse text: labels scattered around a photo
-  $('engine').textContent = '';
+  setEngine('');
   engineReady = true;
   return w;
 })();
 // Never let the page sit on "Reading…" forever if something stalls.
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timed out')), ms))]);
-engineP.catch(e => { $('engine').textContent = 'Text reader failed to load: ' + (e?.message || e) + '. Check your connection and reload.'; });
+engineP.catch(e => { setEngine('Text reader failed to load: ' + (e?.message || e) + '. Check your connection and reload.'); });
 
 const say = (t, err) => { $('status').textContent = t; $('status').classList.toggle('err', !!err); };
 let history = []; // one entry per photo or typed code: { codes: [...], url }
