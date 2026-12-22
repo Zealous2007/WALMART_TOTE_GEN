@@ -68,6 +68,9 @@ article .x{min-height:44px;min-width:44px;padding:0 12px;border-color:var(--line
 #empty{color:var(--soft);padding:28px 8px;text-align:center;border:1.5px dashed var(--line);border-radius:12px}
 .note{font-size:13px;color:var(--soft);margin-top:14px}
 .engine{font-size:14px;color:var(--soft)}
+#raw{margin-top:8px;font-size:14px;color:var(--soft)}
+#raw summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+#raw pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;margin:0;font-size:13px}
 .engine:empty{display:none}
 @media(prefers-reduced-motion:no-preference){#go:not(:disabled):active{transform:scale(.98)}}
 </style>
@@ -90,6 +93,7 @@ article .x{min-height:44px;min-width:44px;padding:0 12px;border-color:var(--line
     </div>
     <p id="status" role="status"></p>
     <button id="retry" type="button" hidden>Try this photo again</button>
+    <details id="raw" hidden><summary>What the reader saw</summary><pre id="rawtext"></pre></details>
   </section>
 
   <section id="res" aria-label="Results">
@@ -261,19 +265,51 @@ async function grab() {
   return c;
 }
 
-// Pull "letter + 5 digits" codes out of read text, fixing common misreads in the digit part (O→0, I/l→1).
-const FIX = { O: '0', o: '0', Q: '0', D: '0', I: '1', l: '1', i: '1', '|': '1' };
+// Pull "letter + 5 digits" codes out of read text, fixing the reader's common misreads.
+// Digit part: letters that look like digits (O→0, I/l→1, S→5, Z→2, B→8, G→6).
+const FIX = { O: '0', o: '0', Q: '0', D: '0', I: '1', l: '1', i: '1', '|': '1', S: '5', s: '5', $: '5', Z: '2', z: '2', B: '8', G: '6' };
+// First letter: capitals whose lowercase looks the same (the reader often guesses lowercase), and $ for S.
+const FIRST = { c: 'C', k: 'K', o: 'O', p: 'P', s: 'S', u: 'U', v: 'V', w: 'W', x: 'X', z: 'Z', $: 'S' };
 function findCodes(text) {
   const out = new Set();
   // the reader sometimes puts a space after the letter: "V 64471" -> "V64471"
-  text = text.replace(/(^|[^A-Za-z0-9])([A-Z]) (?=\d{5}(?![A-Za-z0-9]))/g, '$1$2');
-  for (const tok of text.split(/[^A-Za-z0-9|]+/)) {
-    if (tok.length !== 6 || !/^[A-Z]/.test(tok)) continue;
-    if ((tok.slice(1).match(/\d/g) || []).length < 3) continue; // mostly letters: a word, not a code
-    const c = tok[0] + tok.slice(1).replace(/[OoQDIli|]/g, ch => FIX[ch]);
+  text = text.replace(/(^|[^A-Za-z0-9$|])([A-Z$]) (?=\d{5}(?![A-Za-z0-9]))/g, '$1$2');
+  for (const tok of text.split(/[^A-Za-z0-9|$]+/)) {
+    if (tok.length !== 6) continue;
+    const first = FIRST[tok[0]] || tok[0];
+    if (!/^[A-Z]$/.test(first)) continue;
+    const rest = tok.slice(1);
+    if ((rest.match(/\d/g) || []).length < 3) continue; // mostly letters: a word, not a code
+    const c = first + rest.replace(/[OoQDIli|Ss$ZzBG]/g, ch => FIX[ch]);
     if (RE.test(c)) out.add(c);
   }
   return [...out];
+}
+
+// Greyscale + stretch contrast so faint or shadowed labels read better.
+function enhance(c) {
+  const g = c.getContext('2d'), img = g.getImageData(0, 0, c.width, c.height), d = img.data, hist = new Uint32Array(256), n = d.length / 4;
+  for (let i = 0; i < d.length; i += 4) { const y = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0; d[i] = y; hist[y]++; }
+  let lo = 0, hi = 255, acc = 0;
+  for (; lo < 255 && (acc += hist[lo]) < n * 0.01; lo++);
+  acc = 0;
+  for (; hi > 0 && (acc += hist[hi]) < n * 0.01; hi--);
+  const span = Math.max(1, hi - lo);
+  for (let i = 0; i < d.length; i += 4) { const v = Math.max(0, Math.min(255, (d[i] - lo) * 255 / span)); d[i] = d[i + 1] = d[i + 2] = v; }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
+// Two passes: "scattered text" mode finds labels anywhere, "block" mode catches lines the first one splits.
+let lastText = '';
+async function readCodes(worker, canvas) {
+  enhance(canvas);
+  await worker.setParameters({ tessedit_pageseg_mode: '11' });
+  const a = (await worker.recognize(canvas)).data.text || '';
+  await worker.setParameters({ tessedit_pageseg_mode: '6' });
+  const b = (await worker.recognize(canvas)).data.text || '';
+  lastText = a + '\n----\n' + b;
+  return [...new Set([...findCodes(a), ...findCodes(b)])];
 }
 
 async function process() {
@@ -289,8 +325,9 @@ async function process() {
     try { worker = await withTimeout(engineP, 90000); }
     catch (e) { say('The text reader did not load (' + (e?.message || e) + '). Check your connection and reload the page.', true); return; }
     say('Reading text…');
-    const { data } = await withTimeout(worker.recognize(canvas), 60000);
-    const valid = findCodes(data.text || '');
+    const valid = await withTimeout(readCodes(worker, canvas), 90000);
+    $('rawtext').textContent = lastText.trim() || '(no text found)';
+    $('raw').hidden = false;
     failed = false;
     const n = addCodes(valid, entry);
     say(valid.length ? `Found ${valid.length}, ${n} new${valid.length > n ? ` (${valid.length - n} already in the list)` : ''}.` : 'No codes found. Move closer or improve the light and take another photo.', !valid.length);
@@ -326,7 +363,7 @@ $('clear').addEventListener('click', () => {
   if (!codes.length) return;
   if (Date.now() - armed > 3000) { armed = Date.now(); $('clear').textContent = 'Tap again to clear'; setTimeout(() => $('clear').textContent = 'Clear all', 3000); return; }
   codes = []; fresh = new Set(); history = []; dropRedo(); clearPhoto(); armed = 0;
-  $('retry').hidden = true; say('');
+  $('retry').hidden = true; $('raw').hidden = true; say('');
   $('clear').textContent = 'Clear all'; render(); ready();
 });
 
